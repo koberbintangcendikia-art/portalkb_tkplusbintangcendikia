@@ -1,0 +1,38 @@
+PAKET TERBARU PORTAL KB-TK PLUS BINTANG CENDIKIA
+
+ISI PAKET
+- frontend/index.html: tampilan portal yang Anda kirim; pemanggilan API tetap ke /.netlify/functions/api.
+- netlify/functions/api.js: proxy Netlify yang meneruskan permintaan ke Google Apps Script.
+- google-apps-script/Code.gs: backend Apps Script dari file Code.gs terbaru yang sudah tersedia di percakapan.
+- netlify.toml: konfigurasi publish folder frontend dan fungsi Netlify.
+
+PENTING: JANGAN HANYA DRAG-AND-DROP FOLDER FRONTEND.
+Portal ini memerlukan Netlify Function. Deploy harus dilakukan melalui GitHub yang terhubung ke Netlify atau Netlify CLI agar folder netlify/functions ikut terpasang. Drag-and-drop folder frontend saja hanya menerbitkan file statis dan tidak menjamin fungsi API ikut ter-deploy.
+
+PENGATURAN NETLIFY
+Buat Environment variable:
+Key: APPS_SCRIPT_URL
+Value: URL Web App Apps Script Anda yang berakhiran /exec.
+Scope: Functions (atau All scopes jika Functions tidak tersedia).
+Deploy context: Production (atau All contexts).
+Setelah menyimpan, lakukan deploy baru dari sumber project yang memuat netlify/functions/api.js.
+
+LOGO
+Salin ketiga PNG Anda ke folder frontend, satu tingkat dengan index.html:
+- logo_kb_tk.png
+- logo_yayasan.png
+- pemkot_bandung.png
+Jika tersedia, salin juga background.jpg karena index.html menggunakannya sebagai latar.
+Nama file harus sama persis (termasuk huruf kecil/besar).
+
+GOOGLE APPS SCRIPT
+Code.gs di paket adalah salinan file Code.gs terbaru yang tersedia. Pastikan kode tersebut sudah dipasang pada project Apps Script yang menerbitkan URL Web App Anda. Jika Anda mengubah Code.gs, buat versi deployment baru atau edit deployment yang sudah ada agar URL /exec menggunakan kode terbaru.
+
+DATA
+Jangan hapus, rename, atau membuat ulang tab Google Sheets yang sudah berisi data. Sistem menggunakan spreadsheet yang sudah ditetapkan di Code.gs. Tab jatah_pertemuan_bulanan dapat dibuat otomatis oleh backend ketika fitur jatah bulanan digunakan.
+
+TES
+Setelah deploy berhasil, buka:
+https://ALAMAT-SITE-ANDA/.netlify/functions/api
+Jika function terpasang, respons GET seharusnya JSON berisi service dan configured:true. Jika configured:false, environment variable belum terbaca di Function atau deploy context salah.
+Jangan menguji dengan membuat transaksi, absensi, atau jatah sungguhan sebelum login dan pembacaan data berhasil.
