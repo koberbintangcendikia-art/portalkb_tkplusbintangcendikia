@@ -264,7 +264,7 @@ $("unitLabel").textContent = activeUnit;
 $("todayLabel").textContent = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
 $("roleLabel").textContent = currentUser.role === "yayasan" ? "Yayasan" : "Guru";
 const tabs = currentUser.role === "yayasan"
-? [["ringkasan","Ringkasan"],["guru","Data & Akun Guru"],["absenguru","Absensi Guru"],["perkembangan","Perkembangan Siswa"],["keuangan","Keuangan SPP"],["pertemuan","Jatah Bulanan"]]
+? [["ringkasan","Ringkasan"],["guru","Data & Akun Guru"],["murid","Data Murid"],["absenguru","Absensi Guru"],["perkembangan","Perkembangan Siswa"],["keuangan","Keuangan SPP"],["pertemuan","Jatah Bulanan"]]
 : [["ringkasan","Ringkasan"],["murid","Data Murid"],["absenguru","Absen Guru"],["absenmurid","Absen Murid"],["perkembangan","Perkembangan Siswa"],["penggantian","Penggantian Hari"],["pertemuan","Pertemuan Siswa"]];
 if (!tabs.some(x => x[0] === tab)) tab = "ringkasan";
 const nav = $("tabs"); nav.innerHTML = "";
@@ -307,33 +307,37 @@ function renderTeacherAdmin() {
 }
 
 function renderTeacherStudents() {
-  const unit = currentUser.unit;
+  const isYayasan = currentUser.role === "yayasan";
+  const unit = isYayasan ? activeUnit : currentUser.unit;
+  const unitField = isYayasan
+    ? makeField("Unit pendidikan (wajib)", makeSelect("newStudentUnit", ["KB-TK A", "KB-TK B", "biMBA-AIUEO Sukawarna"]))
+    : makeField("Unit pendidikan", el("input", { id: "newStudentUnit", value: unit, readonly: "true" }));
   const studentForm = el("div", { className: "grid" }, [
     makeField("NISN murid", el("input", { id: "newStudentNisn", placeholder: "Masukkan NISN" })),
     makeField("Nama lengkap murid", el("input", { id: "newStudentName", placeholder: "Nama sesuai dokumen" })),
     makeField("Kelas / kelompok", el("input", { id: "newStudentClass", placeholder: "Contoh: Kelompok A" })),
-    makeField("Unit pendidikan", el("input", { id: "newStudentUnit", value: unit, readonly: "true" }))
+    unitField
   ]);
   const norm = value => String(value == null ? "" : value).trim().toLocaleLowerCase("id-ID");
-  const registryRows = (db.studentsRegistry || []).filter(s => norm(s.unit) === norm(unit)).map(s => {
+  const registryRows = (db.studentsRegistry || []).filter(s => (isYayasan ? (activeUnit === "Yayasan" || norm(s.unit) === norm(activeUnit)) : norm(s.unit) === norm(unit))).map(s => {
     const status = s.status || "Aktif";
     let action;
+    const actions = [el("button", { className: "light", text: "Edit Data", onclick: () => editStudent(s) })];
     if (status === "Aktif") {
-      action = el("div", null, [
-        el("button", { className: "gold", text: "Tandai Lulus", onclick: () => setStudentStatus(s.nisn, "Lulus") }),
-        el("button", { className: "light", text: "Tandai Keluar", onclick: () => setStudentStatus(s.nisn, "Keluar") })
-      ]);
+      actions.push(el("button", { className: "gold", text: "Tandai Lulus", onclick: () => setStudentStatus(s.nisn, "Lulus") }));
+      actions.push(el("button", { className: "light", text: "Tandai Keluar", onclick: () => setStudentStatus(s.nisn, "Keluar") }));
     } else {
-      action = el("button", { className: "light", text: "Aktifkan Kembali", onclick: () => setStudentStatus(s.nisn, "Aktif") });
+      actions.push(el("button", { className: "light", text: "Aktifkan Kembali", onclick: () => setStudentStatus(s.nisn, "Aktif") }));
     }
+    action = el("div", null, actions);
     return [s.nisn, s.name, s.className, status, action];
   });
   return el("div", { className: "panel" }, [
     el("h2", { text: "Pendaftaran & Pengelolaan Murid" }),
-    el("p", { text: "Daftarkan murid baru untuk unit " + unit + ". Murid aktif otomatis tersedia pada absensi dan perkembangan siswa." }),
+    el("p", { text: isYayasan ? "Yayasan dapat mendaftarkan dan mengelola murid pada semua unit. Pilih unit pendidikan saat mendaftarkan murid." : "Daftarkan murid baru untuk unit " + unit + ". Murid aktif otomatis tersedia pada absensi dan perkembangan siswa." }),
     studentForm,
     el("button", { id: "btnAddStudent", className: "gold", text: "Daftarkan Murid", onclick: addStudent }),
-    el("h3", { text: "Daftar Murid Unit " + unit }),
+    el("h3", { text: "Daftar Murid " + (isYayasan ? (activeUnit === "Yayasan" ? "Semua Unit" : "Unit " + activeUnit) : "Unit " + unit) }),
     makeTable(["NISN", "Nama Murid", "Kelas", "Status", "Pengelolaan"], registryRows, "Belum ada murid terdaftar pada unit ini.")
   ]);
 }
@@ -344,8 +348,8 @@ async function addStudent() {
     nisn: $("newStudentNisn").value.trim(),
     name: $("newStudentName").value.trim(),
     className: $("newStudentClass").value.trim(),
-    unit: currentUser.unit,
-    teacherId: currentUser.id
+    unit: $("newStudentUnit").value,
+    teacherId: currentUser.role === "guru" ? currentUser.id : ""
   };
   if (!payload.nisn || !payload.name || !payload.className || !payload.unit) return alert("Mohon lengkapi NISN, nama, kelas, dan unit murid.");
   const btn = $("btnAddStudent"); btn.disabled = true; btn.textContent = "Menyimpan...";
@@ -360,11 +364,24 @@ async function addStudent() {
   finally { if ($("btnAddStudent")) { $("btnAddStudent").disabled = false; $("btnAddStudent").textContent = "Daftarkan Murid"; } }
 }
 
+async function editStudent(student) {
+  const name = prompt("Nama lengkap murid:", student.name || "");
+  if (name === null) return;
+  const className = prompt("Kelas / kelompok:", student.className || "");
+  if (className === null) return;
+  if (!name.trim() || !className.trim()) return alert("Nama dan kelas wajib diisi.");
+  try {
+    const res = await callApi({ action: "updateStudent", nisn: student.nisn, name: name.trim(), className: className.trim(), unit: student.unit });
+    if (res && res.ok) { alert("Data murid berhasil diperbarui."); await syncData(); showTab("murid"); }
+    else alert((res && res.error) || "Data murid gagal diperbarui.");
+  } catch (e) { alert("Gagal memperbarui data murid: " + e.message); }
+}
+
 async function setStudentStatus(nisn, status) {
   const msg = status === "Lulus" ? "menandai murid ini sebagai LULUS" : status === "Keluar" ? "menandai murid ini sebagai KELUAR" : "mengaktifkan kembali murid ini";
   if (!confirm("Apakah Anda yakin ingin " + msg + "?")) return;
   try {
-    const res = await callApi({ action: "updateStudentStatus", nisn: nisn, status: status, teacherId: currentUser.id, unit: currentUser.unit });
+    const res = await callApi({ action: "updateStudentStatus", nisn: nisn, status: status, teacherId: currentUser.role === "guru" ? currentUser.id : "", unit: currentUser.role === "guru" ? currentUser.unit : ((db.studentsRegistry || []).find(s => s.nisn === nisn) || {}).unit });
     if (res && res.ok) { alert("Status murid berhasil diperbarui menjadi " + status + "."); await syncData(); showTab("murid"); }
     else alert(res.error || "Status murid gagal diperbarui.");
   } catch (e) { alert("Gagal memperbarui status murid: " + e.message); }
@@ -509,6 +526,30 @@ async function payBill(category, name, period, amount, nisn) {
 if(!confirm("Verifikasi pelunasan tagihan " + name + "?")) return;
 try { const res = await callApi({ action: "payBill", date: today(), name: name, nisn: nisn || "", period: period, category: category, amount: amount }); if(res.ok) { alert("Transaksi lunas berhasil diverifikasi!"); await syncData(); } } catch(e) { alert("Gagal mencatatkan: " + e.message); }
 }
+function renderMonthlyWickCards(items, showUnit) {
+  const wrap = el("div", { className: "grid" });
+  if (!items || !items.length) return el("p", { className: "muted", text: "Belum ada jatah aktif untuk bulan ini." });
+  items.forEach(x => {
+    const quota = Math.max(0, Number(x.quota || 0));
+    const remaining = Math.max(0, Number(x.remaining == null ? quota - Number(x.used || 0) : x.remaining));
+    const ratio = quota > 0 ? Math.max(0, Math.min(100, remaining / quota * 100)) : 0;
+    const color = ratio <= 25 ? "#dc5548" : ratio <= 50 ? "#e59a35" : "#239b70";
+    const bar = el("div", { style: "height:12px;background:#e8edf2;border-radius:999px;overflow:hidden;flex:1;" }, [
+      el("div", { style: "height:12px;width:" + ratio + "%;background:" + color + ";border-radius:999px;transition:width .35s ease;" })
+    ]);
+    const wick = el("div", { style: "display:flex;align-items:center;gap:8px;margin-top:10px;" }, [bar, el("span", { text: remaining > 0 ? "🔥" : "⚫", style: "font-size:20px;line-height:1;" })]);
+    const meta = ["Jatah: " + quota, "Terpakai: " + Number(x.used || 0), "Sisa: " + remaining].join("  •  ");
+    wrap.appendChild(el("div", { className: "card", style: "padding:14px;" }, [
+      el("div", { style: "font-weight:700;" , text: x.name || "Murid" }),
+      el("div", { className: "muted", text: (x.nisn || "") + (showUnit ? " • " + (x.unit || "") : "") + " • " + (x.period || "") }),
+      wick,
+      el("div", { className: "muted", style: "font-size:12px;margin-top:7px;", text: meta }),
+      el("div", { className: "muted", style: "font-size:12px;margin-top:3px;", text: "Status SPP: " + (x.paymentStatus || "-") })
+    ]));
+  });
+  return wrap;
+}
+
 function renderSessions() {
   const nodes = [el("h2", { text: currentUser.role === "yayasan" ? "Pengaturan Jatah Pertemuan Bulanan" : "Sisa Pertemuan Bulanan Murid" })];
   const period = new Date().toISOString().slice(0, 7);
@@ -526,19 +567,16 @@ function renderSessions() {
       makeField("Jumlah Pertemuan Bulan Ini", el("input", { id: "sessionQuota", type: "number", min: "0", step: "1", placeholder: "Contoh Januari 14, Februari 12" }))
     ]));
     nodes.push(el("button", { className: "gold", text: "Aktifkan Jatah Bulanan", onclick: saveMonthlySessionQuota }));
-    const rows = (db.monthlySessions || []).filter(x => x.period === period).map(x => [x.name, x.nisn, x.unit, x.period, x.quota, x.paymentStatus]);
-    nodes.push(el("h3", { text: "Jatah Bulan " + period }), makeTable(["Nama Siswa", "NISN", "Unit", "Periode", "Jatah", "SPP"], rows, "Belum ada jatah yang diaktifkan untuk bulan ini."));
+    nodes.push(el("h3", { text: "Jatah Bulan " + period }));
+    nodes.push(renderMonthlyWickCards((db.monthlySessions || []).filter(x => x.period === period), true));
   } else {
-    const rows = (db.monthlySessions || []).filter(x => x.period === period).map(x => [x.name, x.nisn, x.period, x.quota, x.used, x.remaining, x.paymentStatus]);
     nodes.push(el("p", { className: "muted", text: "Guru hanya melihat jatah bulan berjalan. Setiap catatan Hadir, Izin, Sakit, atau Alfa mengurangi satu pertemuan. Sisa bulan lalu hangus dan tidak dibawa ke bulan berikutnya." }));
     nodes.push(makeField("Periode Bulan", monthInput));
     const tableWrap = el("div", { id: "monthlySessionsTable" });
-    tableWrap.appendChild(makeTable(["Nama Siswa", "NISN", "Periode", "Jatah", "Terpakai", "Sisa", "SPP"], rows, "Belum ada jatah aktif untuk bulan ini."));
+    tableWrap.appendChild(renderMonthlyWickCards((db.monthlySessions || []).filter(x => x.period === period), false));
     monthInput.addEventListener("change", () => {
-      const selected = monthInput.value;
-      const filtered = (db.monthlySessions || []).filter(x => x.period === selected).map(x => [x.name, x.nisn, x.period, x.quota, x.used, x.remaining, x.paymentStatus]);
       tableWrap.innerHTML = "";
-      tableWrap.appendChild(makeTable(["Nama Siswa", "NISN", "Periode", "Jatah", "Terpakai", "Sisa", "SPP"], filtered, "Belum ada jatah aktif untuk bulan ini."));
+      tableWrap.appendChild(renderMonthlyWickCards((db.monthlySessions || []).filter(x => x.period === monthInput.value), false));
     });
     nodes.push(tableWrap);
   }
