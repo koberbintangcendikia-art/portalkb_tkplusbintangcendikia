@@ -64,6 +64,7 @@ function normalizePortalAction(value) {
     "addteacher": "addTeacher",
     "addstudent": "addStudent",
     "updatestudentstatus": "updateStudentStatus",
+    "updatestudent": "updateStudent",
     "addteacherattendance": "addTeacherAttendance",
     "addstudentattendance": "addStudentAttendance",
     "setsessionquota": "setSessionQuota",
@@ -95,16 +96,16 @@ function dispatchAction(req) {
   if (action === "logout") { revokeSession(req.token); return { ok: true }; }
 
   const yayasanOnly = ["addTeacher", "setSessionQuota", "setMonthlySessionQuota", "deductSession", "addBill", "payBill"];
-  const guruOnly = ["addStudent", "updateStudentStatus", "addTeacherAttendance", "addStudentAttendance", "addReplacement", "addProgress"];
+  const guruOnly = ["addTeacherAttendance", "addStudentAttendance", "addReplacement", "addProgress"];
   if (yayasanOnly.indexOf(action) >= 0 && auth.role !== "yayasan") return { ok: false, error: "Aksi ini hanya dapat dilakukan akun Yayasan." };
   if (guruOnly.indexOf(action) >= 0 && auth.role !== "guru") return { ok: false, error: "Aksi ini hanya dapat dilakukan akun Guru." };
   if (action === "getUnitData") {
     if (auth.role === "guru") req.unit = auth.unit; // unit tidak boleh ditentukan browser
     else if (auth.role !== "yayasan") return { ok: false, error: "Akses tidak diizinkan." };
   }
-  if (action === "addStudent" || action === "updateStudentStatus") {
-    req.teacherId = auth.id;
-    req.unit = auth.unit;
+  if (action === "addStudent" || action === "updateStudentStatus" || action === "updateStudent") {
+    if (auth.role === "guru") { req.teacherId = auth.id; req.unit = auth.unit; }
+    else if (auth.role === "yayasan") { req.teacherId = ""; req.unit = String(req.unit || "").trim(); }
   }
   if (action === "addTeacherAttendance") {
     req.id_guru = auth.id; req.teacher = auth.nama; req.unit = auth.unit;
@@ -117,8 +118,8 @@ function dispatchAction(req) {
     if (action === "addProgress") req.kelas = student.className || req.kelas;
   }
   if (action === "addReplacement") { req.teacher = auth.nama; req.unit = auth.unit; }
-  if (action === "setSessionQuota" || action === "deductSession") { req.actorId = auth.id; req.actor = auth.nama; }
-  if (["getUnitData", "addTeacher", "addStudent", "updateStudentStatus", "addTeacherAttendance", "addStudentAttendance", "setSessionQuota", "setMonthlySessionQuota", "deductSession", "addBill", "payBill", "addReplacement", "addProgress"].indexOf(action) < 0) {
+  if (action === "setSessionQuota" || action === "setMonthlySessionQuota" || action === "deductSession") { req.actorId = auth.id; req.actor = auth.nama; }
+  if (["getUnitData", "addTeacher", "addStudent", "updateStudentStatus", "updateStudent", "addTeacherAttendance", "addStudentAttendance", "setSessionQuota", "setMonthlySessionQuota", "deductSession", "addBill", "payBill", "addReplacement", "addProgress"].indexOf(action) < 0) {
     return { ok: false, error: "Aksi tidak dikenal atau tidak diizinkan." };
   }
 
@@ -127,6 +128,7 @@ function dispatchAction(req) {
     case "addTeacher": return handleAddTeacher(req);
     case "addStudent": return handleAddStudent(req);
     case "updateStudentStatus": return handleUpdateStudentStatus(req);
+    case "updateStudent": return handleUpdateStudent(req);
     case "addTeacherAttendance": return handleInpTeacherAbsen(req);
     case "addStudentAttendance": return handleInpStudentAbsen(req);
     case "setSessionQuota": return handleSetSessionQuota(req); // kompatibilitas data lama
@@ -405,7 +407,7 @@ function handleGetUnitData(req) {
     for (let i = 1; i < monthlyRows.length; i++) {
       if (!monthlyRows[i][0]) continue;
       const isTeacherView = req.authUser && req.authUser.role === "guru";
-      const item = { nisn: String(monthlyRows[i][0]).trim(), name: monthlyRows[i][1], unit: monthlyRows[i][2], period: normalizePeriod(monthlyRows[i][3]), quota: Number(monthlyRows[i][4] || 0), used: isTeacherView ? Number(monthlyRows[i][5] || 0) : null, remaining: isTeacherView ? Number(monthlyRows[i][6] || 0) : null, paymentStatus: monthlyRows[i][7] || "", updated: fmtTgl(monthlyRows[i][8]) };
+      const item = { nisn: String(monthlyRows[i][0]).trim(), name: monthlyRows[i][1], unit: monthlyRows[i][2], period: normalizePeriod(monthlyRows[i][3]), quota: Number(monthlyRows[i][4] || 0), used: Number(monthlyRows[i][5] || 0), remaining: Number(monthlyRows[i][6] || 0), paymentStatus: isTeacherView ? "" : (monthlyRows[i][7] || ""), updated: fmtTgl(monthlyRows[i][8]) };
       if (pUnit === "Yayasan" || String(item.unit).trim() === pUnit) monthlySessions.push(item);
     }
   } catch (e) {}
@@ -416,8 +418,8 @@ function handleGetUnitData(req) {
     teachers: teachers, 
     teacherAttendance: teacherAttendance, 
     studentAttendance: teacherView ? studentAttendance.filter(x => x.teacher === req.authUser.nama) : [], 
-    bills: bills, 
-    payments: payments, 
+    bills: teacherView ? [] : bills, 
+    payments: teacherView ? [] : payments, 
     replacements: replacements,
     progressData: progressData,
     studentsList: studentsList,
@@ -443,22 +445,16 @@ function handleAddTeacher(req) {
 }
 
 function validateTeacherStudentAccess(req) {
-  const teacherId = String(req.teacherId || "").trim();
-  const unit = String(req.unit || "").trim();
-  if (!teacherId || !unit) return { ok: false, error: "Identitas guru dan unit wajib disertakan." };
-  const users = SPREADSHEET.getSheetByName("users");
-  if (!users) return { ok: false, error: "Tab 'users' tidak ditemukan." };
-  const rows = users.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim() === teacherId) {
-      if (String(rows[i][6]).toLowerCase() !== "guru" || String(rows[i][5]).toLowerCase() !== "aktif") {
-        return { ok: false, error: "Akun tidak memiliki hak pengelolaan murid." };
-      }
-      if (String(rows[i][2]).trim().toLocaleLowerCase("id-ID") !== unit.toLocaleLowerCase("id-ID")) return { ok: false, error: "Unit guru tidak sesuai." };
-      return { ok: true, unit: unit };
-    }
+  const auth = req && req.authUser;
+  if (!auth) return { ok: false, error: "Sesi login tidak valid." };
+  if (auth.role === "yayasan") {
+    const unit = String(req.unit || "").trim();
+    const allowedUnits = ["KB-TK A", "KB-TK B", "biMBA-AIUEO Sukawarna"];
+    if (allowedUnits.indexOf(unit) === -1) return { ok: false, error: "Pilih unit pendidikan yang valid." };
+    return { ok: true, unit: unit, role: "yayasan" };
   }
-  return { ok: false, error: "Akun guru tidak ditemukan." };
+  if (auth.role !== "guru") return { ok: false, error: "Akun tidak memiliki hak pengelolaan murid." };
+  return { ok: true, unit: String(auth.unit || "").trim(), role: "guru" };
 }
 
 // PENDAFTARAN MURID BARU OLEH ADMIN
@@ -482,6 +478,27 @@ function handleAddStudent(req) {
   // Kolom A-E: nisn, nama, kelas, unit, status.
   sheet.appendRow([nisn, name, className, unit, "Aktif"]);
   return { ok: true, msg: "Murid berhasil didaftarkan." };
+}
+
+// PERUBAHAN IDENTITAS MURID: Yayasan dapat mengubah data lintas unit; guru hanya pada unit sendiri.
+function handleUpdateStudent(req) {
+  const access = validateTeacherStudentAccess(req);
+  if (!access.ok) return access;
+  const nisn = String(req.nisn || "").trim();
+  const name = String(req.name || "").trim();
+  const className = String(req.className || "").trim();
+  if (!nisn || !name || !className) return { ok: false, error: "Nama dan kelas murid wajib diisi." };
+  const sheet = SPREADSHEET.getSheetByName("siswa");
+  if (!sheet) return { ok: false, error: "Tab 'siswa' tidak ditemukan." };
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === nisn) {
+      if (access.role === "guru" && String(rows[i][3]).trim() !== access.unit) return { ok: false, error: "Murid bukan bagian dari unit guru ini." };
+      sheet.getRange(i + 1, 2, 1, 2).setValues([[name, className]]);
+      return { ok: true, msg: "Data murid berhasil diperbarui." };
+    }
+  }
+  return { ok: false, error: "NISN murid tidak ditemukan." };
 }
 
 // PERUBAHAN STATUS MURID: Aktif, Lulus, atau Keluar
@@ -712,9 +729,18 @@ function handleManualDeductSession(req) {
   const student = findStudentRowByNisn(req.nisn);
   if (!student) return { ok: false, error: "Siswa tidak ditemukan." };
   if (String(student.unit).trim() !== String(req.unit).trim()) return { ok: false, error: "Unit siswa tidak sesuai." };
-  const result = deductSessionForStudent(student.nisn, student.unit, req.note || "Pengurangan manual oleh admin", req.actor || "Admin");
+
+  // Pengurangan manual mengikuti jatah BULAN BERJALAN, bukan paket legacy tahunan.
+  const period = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
+  const result = deductMonthlySessionForStudent(
+    student.nisn,
+    student.unit,
+    period,
+    req.note || "Pengurangan manual oleh Yayasan",
+    req.actor || "Yayasan"
+  );
   if (!result.ok) return { ok: false, error: result.message, remaining: result.remaining };
-  return { ok: true, message: result.message, remaining: result.remaining };
+  return { ok: true, message: result.message, remaining: result.remaining, period: period };
 }
 
 // TERBITKAN TAGIHAN SPP BARU
