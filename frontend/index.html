@@ -264,7 +264,7 @@ $("unitLabel").textContent = activeUnit;
 $("todayLabel").textContent = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
 $("roleLabel").textContent = currentUser.role === "yayasan" ? "Yayasan" : "Guru";
 const tabs = currentUser.role === "yayasan"
-? [["ringkasan","Ringkasan"],["guru","Data & Akun Guru"],["murid","Data Murid"],["absenguru","Absensi Guru"],["perkembangan","Perkembangan Siswa"],["keuangan","Keuangan SPP"],["pertemuan","Jatah Bulanan"]]
+? [["ringkasan","Ringkasan"],["guru","Data & Akun Guru"],["murid","Data Murid"],["absenguru","Absensi Guru"],["perkembangan","Perkembangan Siswa"],["keuangan","Keuangan SPP"],["pesanwa","Kit Pesan WhatsApp"],["pertemuan","Jatah Bulanan"]]
 : [["ringkasan","Ringkasan"],["murid","Data Murid"],["absenguru","Absen Guru"],["absenmurid","Absen Murid"],["perkembangan","Perkembangan Siswa"],["penggantian","Penggantian Hari"],["pertemuan","Pertemuan Siswa"]];
 if (!tabs.some(x => x[0] === tab)) tab = "ringkasan";
 const nav = $("tabs"); nav.innerHTML = "";
@@ -273,7 +273,7 @@ showTab(tab);
 }
 function showTab(t) {
 tab = t; const navBtns = $("tabs").querySelectorAll("button");
-const labels = { ringkasan: "Ringkasan", guru: "Data & Akun Guru", murid: "Data Murid", absenguru: currentUser.role === "yayasan" ? "Absensi Guru" : "Absen Guru", absenmurid: currentUser.role === "yayasan" ? "Pantau Absen Murid" : "Absen Murid", perkembangan: "Perkembangan Siswa", keuangan: "Keuangan SPP", penggantian: "Penggantian Hari", pertemuan: "Pertemuan Siswa" };
+const labels = { ringkasan: "Ringkasan", guru: "Data & Akun Guru", murid: "Data Murid", absenguru: currentUser.role === "yayasan" ? "Absensi Guru" : "Absen Guru", absenmurid: currentUser.role === "yayasan" ? "Pantau Absen Murid" : "Absen Murid", perkembangan: "Perkembangan Siswa", keuangan: "Keuangan SPP", pesanwa: "Kit Pesan WhatsApp", penggantian: "Penggantian Hari", pertemuan: "Pertemuan Siswa" };
 navBtns.forEach(b => b.classList.toggle("active", b.textContent === labels[t]));
 const box = $("content"); box.innerHTML = "";
 if (t === "ringkasan") box.appendChild(renderOverview());
@@ -284,6 +284,7 @@ else if (t === "absenmurid") box.appendChild(renderStudentAttendance());
 else if (t === "perkembangan") box.appendChild(renderStudentProgressModule());
 else if (t === "penggantian") box.appendChild(renderReplacements());
 else if (t === "keuangan") box.appendChild(renderFinance());
+  else if (t === "pesanwa" && currentUser.role === "yayasan") box.appendChild(renderWhatsAppKit());
   else if (t === "pertemuan") box.appendChild(renderSessions());
 }
 function renderOverview() {
@@ -484,6 +485,97 @@ function renderFinance() {
     el("h3", { text: "Riwayat Pembayaran Lunas (Kwitansi Aktif)" }),
     makeTable(["No Kwitansi", "Kategori", "Tanggal Lunas", "Nama Murid", "Jumlah Bayar", "Dokumen"], payRows, "Belum ada transaksi lunas.")
   ]);
+}
+
+const waTemplateOptions = [
+  ["h7", "Pengingat H-7 (halus)"], ["h3", "Pengingat H-3"], ["due", "Hari jatuh tempo"],
+  ["late1", "Terlambat - pengingat pertama"], ["late2", "Terlambat - pengingat kedua"],
+  ["arrears", "Tunggakan beberapa bulan"], ["final", "Pengingat terakhir"],
+  ["activity", "Tagihan biaya kegiatan"], ["rereg", "Pengingat daftar ulang"],
+  ["increase", "Informasi kenaikan biaya"], ["custom", "Pesan khusus"]
+];
+function renderWhatsAppKit() {
+  const students = (db.studentsRegistry || []).filter(s => activeUnit === "Yayasan" || s.unit === activeUnit);
+  const studentSelect = el("select", { id: "waStudent" });
+  studentSelect.appendChild(el("option", { value: "", text: "-- Pilih siswa --" }));
+  students.forEach(s => studentSelect.appendChild(el("option", { value: s.nisn, text: s.name + " · " + (s.unit || "") })));
+  const typeSelect = el("select", { id: "waType" });
+  waTemplateOptions.forEach(([v, label]) => typeSelect.appendChild(el("option", { value: v, text: label })));
+  const billSelect = el("select", { id: "waBill" });
+  billSelect.appendChild(el("option", { value: "", text: "-- Pilih tagihan (opsional) --" }));
+  (db.bills || []).filter(b => activeUnit === "Yayasan" || students.some(s => s.nisn === b.nisn)).forEach((b, i) => {
+    billSelect.appendChild(el("option", { value: String(i), text: b.name + " · " + (b.category || "Tagihan") + " · " + (b.period || "") + " · " + fmtRp(b.amount) }));
+  });
+  const extra = el("input", { id: "waExtra", placeholder: "Contoh: kunjungan edukasi / nama kegiatan" });
+  const amount = el("input", { id: "waAmount", placeholder: "Nominal (opsional)" });
+  const due = el("input", { id: "waDue", type: "date" });
+  const period = el("input", { id: "waPeriod", type: "text", placeholder: "Contoh: Januari 2027" });
+  const deadline = el("input", { id: "waDeadline", type: "date" });
+  const message = el("textarea", { id: "waMessage", rows: "15", placeholder: "Narasi WhatsApp akan muncul di sini dan bisa diedit sebelum disalin." });
+  const panel = el("div", { className: "panel" }, [
+    el("h2", { text: "KIT PESAN WHATSAPP YAYASAN" }),
+    el("p", { className: "muted", text: "Pilih siswa dan jenis pesan. Data siswa/tagihan dapat diambil dari portal. Nomor WhatsApp tidak disimpan dan pesan tidak dikirim otomatis." }),
+    el("div", { className: "grid" }, [makeField("Nama Siswa", studentSelect), makeField("Jenis Narasi", typeSelect), makeField("Ambil Data Tagihan (opsional)", billSelect), makeField("Periode / Bulan", period), makeField("Nominal / Biaya", amount), makeField("Tanggal Jatuh Tempo", due), makeField("Batas Waktu / Tanggal Kegiatan", deadline), makeField("Keterangan Tambahan", extra)]),
+    el("div", { style: "margin-top:14px" }, [el("label", { text: "Pratinjau Narasi (boleh diedit)" }), message]),
+    el("button", { className: "gold", text: "Buat / Perbarui Narasi", onclick: () => updateWhatsAppNarrative() }),
+    el("button", { className: "light", text: "Salin Pesan", onclick: () => copyWhatsAppKitMessage() }),
+    el("p", { className: "muted", text: "Catatan: setelah disalin, admin membuka WhatsApp dan mengirim pesan secara manual. Riwayat pengiriman tidak dicatat oleh portal." })
+  ]);
+  studentSelect.onchange = () => {
+    const st = students.find(x => String(x.nisn) === studentSelect.value);
+    if (st) {
+      const related = (db.bills || []).find(b => String(b.nisn || "") === String(st.nisn) && normalizePeriod(b.period) === normalizePeriod(feeMonth));
+      if (related) billSelect.value = String((db.bills || []).indexOf(related));
+      updateWhatsAppNarrative();
+    }
+  };
+  typeSelect.onchange = updateWhatsAppNarrative;
+  billSelect.onchange = () => {
+    const b = getSelectedWaBill();
+    if (b) { amount.value = String(b.amount || ""); due.value = b.due || ""; period.value = b.period || ""; }
+    updateWhatsAppNarrative();
+  };
+  return panel;
+}
+function getSelectedWaBill() {
+  const idx = $("waBill") ? $("waBill").value : "";
+  return idx === "" ? null : (db.bills || [])[Number(idx)] || null;
+}
+function updateWhatsAppNarrative() {
+  if (!$("waMessage")) return;
+  const student = (db.studentsRegistry || []).find(s => String(s.nisn) === String($("waStudent").value));
+  const bill = getSelectedWaBill();
+  const name = student ? student.name : (bill ? bill.name : "Ananda");
+  const unit = student ? (student.unit || "KB-TK Plus Bintang Cendikia") : "KB-TK Plus Bintang Cendikia";
+  const billAmount = bill ? Number(bill.amount || 0) : Number($("waAmount").value || 0);
+  const paid = bill ? (db.payments || []).filter(p => p.name === bill.name && normalizePeriod(p.period) === normalizePeriod(bill.period) && p.category === bill.category && (!bill.nisn || !p.nisn || p.nisn === bill.nisn)).reduce((a,p)=>a+Number(p.amount||0),0) : 0;
+  const remaining = Math.max(0, billAmount - paid);
+  const periodText = $("waPeriod").value || (bill ? bill.period : "periode berjalan");
+  const dueText = $("waDue").value || (bill ? bill.due : "sesuai informasi administrasi");
+  const deadlineText = $("waDeadline").value || "tanggal yang telah ditentukan";
+  const extraText = $("waExtra").value || "kegiatan sekolah";
+  const amountText = $("waAmount").value ? fmtRp($("waAmount").value) : (bill ? fmtRp(remaining) : "sesuai rincian yang disampaikan pihak Yayasan");
+  const bankBlock = "Untuk informasi tata cara pembayaran, Bapak/Ibu dapat menghubungi admin Yayasan secara langsung.";
+  const templates = {
+    h7: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nDengan hormat, kami ingin mengingatkan bahwa pembayaran administrasi pendidikan periode ${periodText} akan memasuki jatuh tempo pada ${dueText}. Besar harapan kami Bapak/Ibu dapat mempersiapkan pembayaran sebelum tanggal tersebut.\n\nApabila pembayaran telah dilakukan, mohon abaikan pesan ini. Terima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\nWassalamu’alaikum warahmatullahi wabarakatuh.\nYayasan Edu Kreasi Akademi`,
+    h3: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami mengingatkan kembali bahwa pembayaran administrasi pendidikan periode ${periodText} akan jatuh tempo dalam waktu dekat, yaitu ${dueText}. Mohon kesediaan Bapak/Ibu untuk melakukan pembayaran sesuai jadwal.\n\nJika sudah melakukan pembayaran, terima kasih dan mohon abaikan pesan ini.\n\nHormat kami,\nYayasan Edu Kreasi Akademi`,
+    due: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami informasikan bahwa hari ini merupakan tanggal jatuh tempo pembayaran administrasi pendidikan periode ${periodText}. Nominal yang perlu diselesaikan adalah ${amountText}.\n\nMohon konfirmasi kepada admin Yayasan apabila pembayaran telah dilakukan. Terima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\nYayasan Edu Kreasi Akademi`,
+    late1: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nIzin mengingatkan kembali bahwa pembayaran administrasi pendidikan periode ${periodText} dengan sisa sebesar ${amountText} telah melewati tanggal jatuh tempo (${dueText}). Kami mohon bantuan Bapak/Ibu untuk menyelesaikannya apabila memungkinkan.\n\nApabila sudah membayar, mohon kirimkan konfirmasi kepada admin. Terima kasih atas kerja samanya.\n\nYayasan Edu Kreasi Akademi`,
+    late2: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami menindaklanjuti pemberitahuan sebelumnya. Berdasarkan catatan administrasi kami, masih terdapat kewajiban pembayaran periode ${periodText} sebesar ${amountText} yang belum tercatat lunas.\n\nKami mohon agar pembayaran dapat segera diselesaikan atau Bapak/Ibu menghubungi admin Yayasan untuk menyampaikan konfirmasi/kendala. Terima kasih atas perhatian dan tanggung jawab Bapak/Ibu.\n\nYayasan Edu Kreasi Akademi`,
+    arrears: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nBerdasarkan pencatatan administrasi Yayasan, masih terdapat tunggakan pendidikan untuk beberapa periode. Rincian yang perlu ditinjau: ${periodText}.\nTotal sisa kewajiban: ${amountText}.\n\nKami mohon kesediaan Bapak/Ibu untuk meninjau dan menghubungi admin Yayasan agar penyelesaian administrasi dapat dikoordinasikan dengan baik. Jika terdapat pembayaran yang belum tercatat, mohon sampaikan bukti pembayarannya.\n\nTerima kasih atas kerja sama Bapak/Ibu.\nYayasan Edu Kreasi Akademi`,
+    final: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nIni merupakan pemberitahuan terakhir dari Yayasan terkait kewajiban administrasi pendidikan periode ${periodText} dengan sisa sebesar ${amountText}. Kami meminta agar kewajiban tersebut diselesaikan paling lambat ${deadlineText}.\n\nApabila terdapat kendala atau pembayaran telah dilakukan, Bapak/Ibu wajib segera menghubungi admin Yayasan agar dapat dilakukan pencocokan data dan tindak lanjut. Kami berharap hal ini dapat diselesaikan dengan baik dan penuh tanggung jawab.\n\nHormat kami,\nYayasan Edu Kreasi Akademi`,
+    activity: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami informasikan tagihan biaya ${extraText} untuk ananda. Besaran biaya: ${amountText}. Batas pembayaran: ${deadlineText}.\n\nBiaya tersebut digunakan untuk mendukung pelaksanaan kegiatan peserta didik. Apabila membutuhkan penjelasan lebih lanjut, Bapak/Ibu dapat menghubungi admin Yayasan. Terima kasih atas dukungan dan kerja samanya.\n\nYayasan Edu Kreasi Akademi`,
+    rereg: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami mengingatkan bahwa proses daftar ulang untuk tahun ajaran/periode berikutnya akan segera dilaksanakan. Mohon kesediaan Bapak/Ibu menyelesaikan proses daftar ulang dan administrasi sebesar ${amountText} paling lambat ${deadlineText}.\n\nKonfirmasi daftar ulang dapat disampaikan kepada admin Yayasan. Terima kasih atas kepercayaan Bapak/Ibu kepada KB-TK Plus Bintang Cendikia.\n\nYayasan Edu Kreasi Akademi`,
+    increase: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nDengan hormat, kami menyampaikan informasi adanya penyesuaian biaya pendidikan yang akan berlaku mulai ${periodText}. Besaran biaya terbaru adalah ${amountText}.\n\nPenyesuaian ini dilakukan sebagai bagian dari evaluasi kebutuhan operasional dan peningkatan layanan pendidikan. Kami akan menyampaikan rincian lebih lanjut melalui admin Yayasan. Terima kasih atas pengertian dan kepercayaan Bapak/Ibu.\n\nYayasan Edu Kreasi Akademi`,
+    custom: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\n${extraText}\n\nTerima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\nHormat kami,\nYayasan Edu Kreasi Akademi`
+  };
+  $("waMessage").value = templates[$("waType").value] || templates.h7;
+}
+async function copyWhatsAppKitMessage() {
+  const message = $("waMessage").value.trim();
+  if (!message) return alert("Buat narasi terlebih dahulu.");
+  try { await navigator.clipboard.writeText(message); alert("Narasi berhasil disalin. Silakan tempel dan kirim sendiri melalui WhatsApp."); }
+  catch (_) { const area=document.createElement("textarea"); area.value=message; document.body.appendChild(area); area.select(); const ok=document.execCommand("copy"); area.remove(); alert(ok ? "Narasi berhasil disalin." : "Gagal menyalin. Silakan salin teks secara manual."); }
 }
 
 async function copyBillNarrative(bill, paid, remaining) {
