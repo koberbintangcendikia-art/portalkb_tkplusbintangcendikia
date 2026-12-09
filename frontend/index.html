@@ -541,6 +541,15 @@ function getSelectedWaBill() {
   const idx = $("waBill") ? $("waBill").value : "";
   return idx === "" ? null : (db.bills || [])[Number(idx)] || null;
 }
+function formatWaDate(value) {
+  if (!value) return "";
+  const parts = String(value).split("-");
+  if (parts.length !== 3) return String(value);
+  const [year, month, day] = parts.map(Number);
+  const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  if (!year || !month || !day || month < 1 || month > 12) return String(value);
+  return day + " " + monthNames[month - 1] + " " + year;
+}
 function updateWhatsAppNarrative() {
   if (!$("waMessage")) return;
   const student = (db.studentsRegistry || []).find(s => String(s.nisn) === String($("waStudent").value));
@@ -551,7 +560,8 @@ function updateWhatsAppNarrative() {
   const paid = bill ? (db.payments || []).filter(p => p.name === bill.name && normalizePeriod(p.period) === normalizePeriod(bill.period) && p.category === bill.category && (!bill.nisn || !p.nisn || p.nisn === bill.nisn)).reduce((a,p)=>a+Number(p.amount||0),0) : 0;
   const remaining = Math.max(0, billAmount - paid);
   const periodText = $("waPeriod").value || (bill ? bill.period : "periode berjalan");
-  const dueText = $("waDue").value || (bill ? bill.due : "sesuai informasi administrasi");
+  const dueRaw = $("waDue").value || (bill ? bill.due : "");
+  const dueText = formatWaDate(dueRaw) || "sesuai informasi administrasi";
   const deadlineText = $("waDeadline").value || "tanggal yang telah ditentukan";
   const extraText = $("waExtra").value || "kegiatan sekolah";
   const amountText = $("waAmount").value ? fmtRp($("waAmount").value) : (bill ? fmtRp(remaining) : "sesuai rincian yang disampaikan pihak Yayasan");
@@ -559,7 +569,7 @@ function updateWhatsAppNarrative() {
   const templates = {
     h7: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nDengan hormat, kami ingin mengingatkan bahwa pembayaran administrasi pendidikan periode ${periodText} akan memasuki jatuh tempo pada ${dueText}. Besar harapan kami Bapak/Ibu dapat mempersiapkan pembayaran sebelum tanggal tersebut.\n\nApabila pembayaran telah dilakukan, mohon abaikan pesan ini. Terima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\nWassalamu’alaikum warahmatullahi wabarakatuh.\n`,
     h3: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami mengingatkan kembali bahwa pembayaran administrasi pendidikan periode ${periodText} akan jatuh tempo dalam waktu dekat, yaitu ${dueText}. Mohon kesediaan Bapak/Ibu untuk melakukan pembayaran sesuai jadwal.\n\nJika sudah melakukan pembayaran, terima kasih dan mohon abaikan pesan ini.\n\nHormat kami,\n`,
-    due: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami informasikan bahwa hari ini merupakan tanggal jatuh tempo pembayaran administrasi pendidikan periode ${periodText}. Nominal yang perlu diselesaikan adalah ${amountText}.\n\nMohon konfirmasi kepada admin Yayasan apabila pembayaran telah dilakukan. Terima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\n`,
+    due: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami informasikan bahwa tanggal jatuh tempo pembayaran administrasi pendidikan periode ${periodText} adalah ${dueText}. Nominal yang perlu diselesaikan adalah ${amountText}.\n\nMohon konfirmasi kepada admin Yayasan apabila pembayaran telah dilakukan. Terima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\n`,
     late1: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nIzin mengingatkan kembali bahwa pembayaran administrasi pendidikan periode ${periodText} dengan sisa sebesar ${amountText} telah melewati tanggal jatuh tempo (${dueText}). Kami mohon bantuan Bapak/Ibu untuk menyelesaikannya apabila memungkinkan.\n\nApabila sudah membayar, mohon kirimkan konfirmasi kepada admin. Terima kasih atas kerja samanya.\n\n`,
     late2: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nKami menindaklanjuti pemberitahuan sebelumnya. Berdasarkan catatan administrasi kami, masih terdapat kewajiban pembayaran periode ${periodText} sebesar ${amountText} yang belum tercatat lunas.\n\nKami mohon agar pembayaran dapat segera diselesaikan atau Bapak/Ibu menghubungi admin Yayasan untuk menyampaikan konfirmasi/kendala. Terima kasih atas perhatian dan tanggung jawab Bapak/Ibu.\n\n`,
     arrears: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nBerdasarkan pencatatan administrasi Yayasan, masih terdapat tunggakan pendidikan untuk beberapa periode. Rincian yang perlu ditinjau: ${periodText}.\nTotal sisa kewajiban: ${amountText}.\n\nKami mohon kesediaan Bapak/Ibu untuk meninjau dan menghubungi admin Yayasan agar penyelesaian administrasi dapat dikoordinasikan dengan baik. Jika terdapat pembayaran yang belum tercatat, mohon sampaikan bukti pembayarannya.\n\nTerima kasih atas kerja sama Bapak/Ibu.\n`,
