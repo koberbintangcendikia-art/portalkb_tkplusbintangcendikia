@@ -569,7 +569,7 @@ function updateWhatsAppNarrative() {
     increase: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\nDengan hormat, kami menyampaikan informasi adanya penyesuaian biaya pendidikan yang akan berlaku mulai ${periodText}. Besaran biaya terbaru adalah ${amountText}.\n\nPenyesuaian ini dilakukan sebagai bagian dari evaluasi kebutuhan operasional dan peningkatan layanan pendidikan. Kami akan menyampaikan rincian lebih lanjut melalui admin Yayasan. Terima kasih atas pengertian dan kepercayaan Bapak/Ibu.\n\nYayasan Edu Kreasi Akademi`,
     custom: `Assalamu’alaikum warahmatullahi wabarakatuh.\n\nYth. Bapak/Ibu Orang Tua/Wali dari ananda ${name},\n\n${extraText}\n\nTerima kasih atas perhatian dan kerja sama Bapak/Ibu.\n\nHormat kami,\nYayasan Edu Kreasi Akademi`
   };
-  $("waMessage").value = templates[$("waType").value] || templates.h7;
+  $("waMessage").value = (templates[$("waType").value] || templates.h7) + "\nKB-TK Plus Bintang Cendikia / biMBA-AIUEO Sukawarna";
 }
 async function copyWhatsAppKitMessage() {
   const message = $("waMessage").value.trim();
